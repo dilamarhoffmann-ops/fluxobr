@@ -467,9 +467,9 @@ export const Settings: React.FC<SettingsProps> = (props) => {
 
               {editingCollabId === 'new' && renderCollaboratorForm(false)}
 
-              <div className="bg-white/40 dark:bg-slate-900/40 rounded-[2.5rem] border border-white/20 dark:border-slate-800 overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+              <div className="bg-white/40 dark:bg-slate-900/40 rounded-[2.5rem] border border-white/20 dark:border-slate-800 overflow-x-auto shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
                 {/* Header da Tabela conforme modelo */}
-                <div className="grid grid-cols-[2fr_1.1fr_1fr_1fr_1.3fr] gap-4 px-8 py-5 bg-slate-50/50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800 items-center">
+                <div className="grid grid-cols-[2fr_1fr_0.9fr_1fr_1.4fr] min-w-[780px] gap-4 px-8 py-5 bg-slate-50/50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800 items-center">
                   <div className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Identificação</div>
                   <div className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] text-center">Departamento</div>
                   <div className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] text-center">Nível</div>
@@ -496,8 +496,8 @@ export const Settings: React.FC<SettingsProps> = (props) => {
                     displayedCollaborators.map(collab => {
                       const isEditingThis = editingCollabId === collab.id;
                       return (
-                        <div key={collab.id} className="transition-colors">
-                          <div className={`grid grid-cols-[2fr_1.1fr_1fr_1fr_1.3fr] gap-4 px-8 py-6 items-center transition-all group ${isEditingThis ? 'bg-[#5483B3]/[0.06] dark:bg-[#5483B3]/10' : 'hover:bg-slate-50/30 dark:hover:bg-slate-800/30'}`}>
+                        <div key={collab.id} className="transition-colors min-w-[780px]">
+                          <div className={`grid grid-cols-[2fr_1fr_0.9fr_1fr_1.4fr] gap-4 px-8 py-6 items-center transition-all group ${isEditingThis ? 'bg-[#5483B3]/[0.06] dark:bg-[#5483B3]/10' : 'hover:bg-slate-50/30 dark:hover:bg-slate-800/30'}`}>
                             {/* Identificação */}
                             <div className="flex items-center gap-4">
                               <div className="relative">
@@ -569,7 +569,7 @@ export const Settings: React.FC<SettingsProps> = (props) => {
                                   <span>Aprovar</span>
                                 </button>
                               )}
-                              <div className={`flex items-center gap-2 transition-opacity duration-300 ${isEditingThis ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+                              <div className="flex items-center gap-2 shrink-0">
                                 {currentUser.accessLevel === 'admin' && collab.id !== currentUser.id && (
                                   <button
                                     onClick={(e) => {
@@ -582,7 +582,7 @@ export const Settings: React.FC<SettingsProps> = (props) => {
                                       });
                                       setIsConfirmModalOpen(true);
                                     }}
-                                    className="w-8 h-8 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center hover:bg-rose-500 hover:text-white transition-all transform active:scale-90 border border-rose-100 shadow-sm"
+                                    className="w-8 h-8 shrink-0 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-500 flex items-center justify-center hover:bg-rose-500 hover:text-white transition-all transform active:scale-90 border border-rose-100 dark:border-rose-900/50 shadow-sm"
                                     title="Bloquear/Excluir"
                                   >
                                     <Trash2 className="w-4 h-4" />
@@ -609,12 +609,12 @@ export const Settings: React.FC<SettingsProps> = (props) => {
                                     setNewCollabAllowed(collab.allowed !== false);
                                     setNewCollabArea(collab.area || '');
                                   }}
-                                  className={`w-8 h-8 rounded-full flex items-center justify-center shadow-md transition-all transform active:scale-90 ${isEditingThis ? 'bg-[#5483B3] text-white shadow-[#5483B3]/30' : 'bg-amber-500 text-white shadow-amber-500/20 hover:bg-amber-600'}`}
+                                  className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center shadow-md transition-all transform active:scale-90 ${isEditingThis ? 'bg-[#5483B3] text-white shadow-[#5483B3]/30' : 'bg-amber-500 text-white shadow-amber-500/20 hover:bg-amber-600'}`}
                                   title={isEditingThis ? 'Fechar Edição' : 'Editar'}
                                 >
                                   {isEditingThis ? <X className="w-3.5 h-3.5" /> : <Edit2 className="w-3.5 h-3.5" />}
                                 </button>
-                                {currentUser.accessLevel === 'admin' && collab.id !== currentUser.id && (
+                                {(currentUser.accessLevel === 'admin' || currentUser.accessLevel === 'gestor') && collab.id !== currentUser.id && (
                                   <button
                                     onClick={(e) => {
                                       e.stopPropagation();
@@ -626,8 +626,8 @@ export const Settings: React.FC<SettingsProps> = (props) => {
                                       });
                                       setIsConfirmModalOpen(true);
                                     }}
-                                    className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center hover:bg-slate-200 transition-all transform active:scale-95 border border-slate-200 shadow-sm"
-                                    title="Resetar"
+                                    className="w-8 h-8 shrink-0 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center hover:bg-amber-500 hover:text-white hover:border-amber-500 transition-all transform active:scale-95 border border-slate-200 dark:border-slate-700 shadow-sm"
+                                    title="Resetar Senha"
                                   >
                                     <Lock className="w-3.5 h-3.5" />
                                   </button>
