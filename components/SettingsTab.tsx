@@ -6,9 +6,10 @@ interface SettingsTabProps {
     label: string;
     icon: React.ReactNode;
     onClick: () => void;
+    badge?: React.ReactNode;
 }
 
-const SettingsTab: React.FC<SettingsTabProps> = ({ active, label, icon, onClick }) => (
+const SettingsTab: React.FC<SettingsTabProps> = ({ active, label, icon, onClick, badge }) => (
     <button
         onClick={onClick}
         className={`flex items-center gap-3 px-8 py-5 text-[10px] uppercase font-black tracking-widest transition-all relative group shrink-0 ${active
@@ -20,6 +21,7 @@ const SettingsTab: React.FC<SettingsTabProps> = ({ active, label, icon, onClick 
             {icon}
         </div>
         {label}
+        {badge}
         {active && (
             <div className="absolute bottom-0 left-0 right-0 h-1 bg-[var(--primary-blue)] rounded-t-full shadow-[0_-4px_12px_rgba(84,131,179,0.3)] animate-in fade-in slide-in-from-bottom-2 duration-400" />
         )}

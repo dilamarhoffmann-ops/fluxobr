@@ -16,6 +16,7 @@ import { MenuVertical } from './components/ui/menu-vertical';
 import { ThemeToggle } from './components/ThemeToggle';
 import { useAuth } from './hooks/useAuth';
 import { db, supabase } from './lib/supabase';
+import { parseTeams, belongsToTeam, hasSharedTeam } from './lib/teams';
 import { TaskDetailsModal } from './components/TaskDetailsModal';
 import { AgendaView } from './components/AgendaView';
 import { ReminderNotificationModal } from './components/ReminderNotificationModal';
@@ -285,11 +286,10 @@ const App: React.FC = () => {
     if (currentUserProfile.accessLevel === 'admin') {
       result = [...companies];
     } else {
-      // GESTOR ou COLABORADOR: Veem apenas empresas onde sua EQUIPE está vinculada
+      // GESTOR ou COLABORADOR: Veem apenas empresas onde ao menos uma de suas EQUIPES está vinculada
       result = companies.filter(c => {
         if (!Array.isArray(c.team)) return false;
-        const userRoleLower = currentUserProfile.role.trim().toLowerCase();
-        return c.team.some(teamName => teamName.trim().toLowerCase() === userRoleLower);
+        return hasSharedTeam(c.team, currentUserProfile.role);
       });
     }
 
@@ -300,7 +300,6 @@ const App: React.FC = () => {
     if (!currentUserProfile) return [];
 
     const isGlobalAdmin = currentUserProfile.accessLevel === 'admin';
-    const userTeam = currentUserProfile.role.trim().toLowerCase();
 
     // 1. ADMIN: Vê absolutamente tudo
     if (isGlobalAdmin) {
@@ -311,16 +310,16 @@ const App: React.FC = () => {
     const allowedCompanyIds = new Set(filteredCompanies.map(c => c.id));
 
     // 3. Mapa de papéis/squads para busca rápida
-    const colabRoleMap = new Map(collaborators.map(c => [c.id, c.role.trim().toLowerCase()]));
+    const colabRoleMap = new Map(collaborators.map(c => [c.id, c.role]));
 
     return tasks.filter(t => {
       // Regra 0 (Prioridade Máxima): Se sou o CRIADOR ou RESPONSÁVEL, eu sempre vejo.
       if (t.assigneeId === currentUserProfile.id || t.creatorId === currentUserProfile.id) return true;
 
-      // Regra 3: Atribuído a alguém da minha equipe (mesmo squad) - VISÍVEL APENAS SE FOR REPLICADA OU PARA GESTORES
+      // Regra 3: Atribuído a alguém de alguma das minhas equipes (mesmo squad) - VISÍVEL APENAS SE FOR REPLICADA OU PARA GESTORES
       if (t.assigneeId) {
         const assigneeRole = colabRoleMap.get(t.assigneeId);
-        if (assigneeRole === userTeam) {
+        if (hasSharedTeam(assigneeRole, currentUserProfile.role)) {
           // Se for uma tarefa REPLICADA, todos da equipe veem sempre.
           if (t.isReplicated) return true;
           // Se NÃO for REPLICADA, apenas Gestores/Admins veem tarefas de outros membros.
@@ -328,10 +327,10 @@ const App: React.FC = () => {
         }
       }
 
-      // Regra 4: Criado por alguém da minha equipe (mesmo squad) - VISÍVEL APENAS SE FOR REPLICADA OU PARA GESTORES
+      // Regra 4: Criado por alguém de alguma das minhas equipes (mesmo squad) - VISÍVEL APENAS SE FOR REPLICADA OU PARA GESTORES
       if (t.creatorId) {
         const creatorRole = colabRoleMap.get(t.creatorId);
-        if (creatorRole === userTeam) {
+        if (hasSharedTeam(creatorRole, currentUserProfile.role)) {
           if (t.isReplicated) return true;
           if (currentUserProfile.accessLevel === 'gestor' || currentUserProfile.accessLevel === 'admin') return true;
         }
@@ -359,9 +358,13 @@ const App: React.FC = () => {
     // Admins veem todos
     if (currentUserProfile.accessLevel === 'admin') return collaborators;
 
-    // Gestores e Colaboradores veem apenas membros do MESMO TIME/SQUAD
-    const userTeam = currentUserProfile.role.trim().toLowerCase();
-    return collaborators.filter(c => c.role.trim().toLowerCase() === userTeam);
+    // Gestores veem membros de qualquer um de seus times e também novos usuários pendentes de aprovação
+    if (currentUserProfile.accessLevel === 'gestor') {
+      return collaborators.filter(c => c.allowed === false || hasSharedTeam(c.role, currentUserProfile.role));
+    }
+
+    // Colaboradores comuns veem apenas membros que compartilham ao menos um squad
+    return collaborators.filter(c => hasSharedTeam(c.role, currentUserProfile.role));
   }, [collaborators, currentUserProfile]);
 
   const metrics = useMemo(() => {
@@ -698,11 +701,11 @@ const App: React.FC = () => {
       const targetTeam = targetId.replace('team:', '');
       // Busca o Gestor da equipe selecionada (Receptor)
       const teamGestor = collaborators.find(c =>
-        c.role === targetTeam && (c.accessLevel === 'gestor' || c.accessLevel === 'admin')
+        belongsToTeam(c.role, targetTeam) && (c.accessLevel === 'gestor' || c.accessLevel === 'admin')
       );
 
       // Se não achar um gestor, pega qualquer pessoa da equipe (como fallback)
-      receptor = teamGestor || collaborators.find(c => c.role === targetTeam);
+      receptor = teamGestor || collaborators.find(c => belongsToTeam(c.role, targetTeam));
 
       if (!receptor) {
         alert(`Não foi possível encontrar um responsável para a equipe ${targetTeam}.`);
@@ -898,10 +901,26 @@ const App: React.FC = () => {
     });
     if (!error) {
       setCollaborators(prev => prev.map(c => c.id === id ? { ...c, name, role, isManager, accessLevel, allowed, area } : c));
+      if (currentUserProfile?.id === id) {
+        setCurrentUserProfile(prev => prev ? { ...prev, name, role, isManager, accessLevel, allowed, area } : prev);
+      }
       handleAddLog('editou perfil de', 'colaborador', id, name);
     } else {
       console.error('Error updating profile:', error);
       alert('Erro ao atualizar perfil no banco de dados.');
+    }
+  };
+
+  const handleApproveCollaborator = async (id: string, name: string) => {
+    const { error } = await db.update('profiles', id, {
+      allowed: true
+    });
+    if (!error) {
+      setCollaborators(prev => prev.map(c => c.id === id ? { ...c, allowed: true } : c));
+      handleAddLog('aprovou acesso de', 'colaborador', id, name);
+    } else {
+      console.error('Error approving collaborator:', error);
+      alert('Erro ao aprovar acesso no banco de dados: ' + (error.message || ''));
     }
   };
 
@@ -1411,7 +1430,8 @@ const App: React.FC = () => {
                     onAddCollaborator={handleAddCollaborator}
                     onDeleteCollaborator={handleDeleteCollaborator}
                     onEditCollaborator={handleEditCollaborator}
-                    teams={(currentUser.accessLevel === 'admin' || currentUser.accessLevel === 'gestor') ? teams : [currentUser.role]}
+                    onApproveCollaborator={handleApproveCollaborator}
+                    teams={(currentUser.accessLevel === 'admin' || currentUser.accessLevel === 'gestor') ? teams : parseTeams(currentUser.role)}
                     onAddTeam={handleAddTeam}
                     onDeleteTeam={handleDeleteTeam}
                     authorizedEmails={authorizedEmails}

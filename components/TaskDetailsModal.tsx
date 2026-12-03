@@ -4,6 +4,7 @@ import { X, Check, CheckCircle2, CheckSquare, Building2, User, Calendar, Clock, 
 import { storage, db } from '../lib/supabase';
 import { Avatar } from './ui/Avatar';
 import { isImageFile } from '../lib/faqUtils';
+import { hasSharedTeam } from '../lib/teams';
 
 interface TaskDetailsModalProps {
     isOpen: boolean;
@@ -543,7 +544,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
                                                 collaborators
                                                     .filter(c => {
                                                         const currentUserRole = collaborators.find(user => user.id === currentUserId)?.role;
-                                                        return c.id !== currentUserId && c.role === currentUserRole;
+                                                        return c.id !== currentUserId && hasSharedTeam(c.role, currentUserRole);
                                                     })
                                                     .map(c => (
                                                         <option key={c.id} value={c.id}>{c.name} ({c.role})</option>

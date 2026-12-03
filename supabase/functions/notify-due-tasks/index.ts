@@ -175,13 +175,26 @@ Deno.serve(async (req) => {
                 })
             }
 
-            // 3. Buscar gestores/admins do mesmo squad/role
-            const { data: managers, error: managersError } = await supabase
+            // 3. Buscar gestores/admins que compartilham ao menos um squad/role com o responsável
+            const assigneeTeams = new Set(
+                String(assignee.role || '')
+                    .split(',')
+                    .map((t: string) => t.trim().toLowerCase())
+                    .filter(Boolean)
+            )
+            const { data: allManagers, error: managersError } = await supabase
                 .from('profiles')
-                .select('id, email, full_name, access_level')
-                .eq('role', assignee.role)
+                .select('id, email, full_name, access_level, role')
                 .in('access_level', ['gestor', 'admin'])
                 .neq('id', assignee.id) // Don't send duplicate to assignee if they're also a manager
+
+            const managers = (allManagers || []).filter((manager: any) =>
+                String(manager.role || '')
+                    .split(',')
+                    .map((t: string) => t.trim().toLowerCase())
+                    .filter(Boolean)
+                    .some((t: string) => assigneeTeams.has(t))
+            )
 
             if (managersError) {
                 console.error(`Erro ao buscar gestores para task ${task.id}:`, managersError)

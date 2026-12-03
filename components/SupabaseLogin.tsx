@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useAuth } from '../hooks/useAuth';
+import { supabase } from '../lib/supabase';
 import {
     Eye,
     EyeOff,
@@ -81,7 +82,7 @@ export const SupabaseLogin: React.FC<SupabaseLoginProps> = ({ onLoginSuccess }) 
                     return;
                 }
 
-                const { error: signUpError } = await signUp(normalizedEmail, password, {
+                const { data: signUpData, error: signUpError } = await signUp(normalizedEmail, password, {
                     full_name: fullName.trim(),
                     role: 'Colaborador',
                     allowed: false // Requer aprovação manual de um gestor
@@ -90,6 +91,23 @@ export const SupabaseLogin: React.FC<SupabaseLoginProps> = ({ onLoginSuccess }) 
                 if (signUpError) {
                     setError(signUpError.message);
                 } else {
+                    // Garantir inserção imediata em profiles com status pendente (allowed: false)
+                    const newUserId = signUpData?.user?.id;
+                    if (newUserId) {
+                        try {
+                            await supabase.from('profiles').upsert({
+                                id: newUserId,
+                                email: normalizedEmail,
+                                full_name: fullName.trim(),
+                                role: 'Colaborador',
+                                access_level: 'colaborador',
+                                allowed: false,
+                            });
+                        } catch (profileErr) {
+                            console.warn('Profile direct upsert note:', profileErr);
+                        }
+                    }
+
                     setRegisteredEmail(normalizedEmail);
                     setView('pending_approval');
                     setPassword('');

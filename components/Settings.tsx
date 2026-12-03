@@ -1,9 +1,11 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import {
   Shield, Users, Trash2, Plus, Layers, Lock, X,
-  Edit2, CheckSquare, User, Database, ChevronRight, ShieldAlert
+  Edit2, CheckSquare, User, Database, ChevronRight, ShieldAlert,
+  CheckCircle2, Clock, Filter, AlertCircle, Check
 } from 'lucide-react';
 import { Collaborator, ActivityLog } from '../types';
+import { parseTeams, formatTeams } from '../lib/teams';
 import { Avatar } from './ui/Avatar';
 import { SettingsTab } from './SettingsTab';
 import { ConfirmationModal } from './ui/ConfirmationModal';
@@ -14,6 +16,7 @@ interface SettingsProps {
   onAddCollaborator: (name: string, role: string, isManager: boolean, email: string, accessLevel: string, allowed?: boolean, area?: string) => void;
   onDeleteCollaborator: (id: string) => void;
   onEditCollaborator: (id: string, name: string, role: string, isManager: boolean, accessLevel: string, allowed?: boolean, area?: string) => void;
+  onApproveCollaborator?: (id: string, name: string) => void;
   teams: string[];
   onAddTeam: (teamName: string) => void;
   onDeleteTeam: (teamName: string) => void;
@@ -41,7 +44,7 @@ type TabType = 'perfil' | 'membros' | 'equipes' | 'templates' | 'auditoria';
 export const Settings: React.FC<SettingsProps> = (props) => {
   const {
     collaborators, teams, authorizedEmails, currentUser, taskTemplates,
-    onAddCollaborator, onDeleteCollaborator, onEditCollaborator,
+    onAddCollaborator, onDeleteCollaborator, onEditCollaborator, onApproveCollaborator,
     onAddTeam, onDeleteTeam,
     onAddTaskTemplate, onDeleteTaskTemplate, onAddTemplateTask, onDeleteTemplateTask,
     onAddTemplateActivity, onUpdateTaskTemplate, onUpdateTemplateTask, onDeleteTemplateActivity,
@@ -52,13 +55,37 @@ export const Settings: React.FC<SettingsProps> = (props) => {
 
   // States do formulário de colaborador
   const [newCollabName, setNewCollabName] = useState('');
-  const [newCollabRole, setNewCollabRole] = useState('');
+  const [selectedCollabTeams, setSelectedCollabTeams] = useState<string[]>([]);
+  const [teamValidationError, setTeamValidationError] = useState(false);
   const [newCollabEmail, setNewCollabEmail] = useState('');
   const [newCollabAccessLevel, setNewCollabAccessLevel] = useState('colaborador');
   const [newCollabAllowed, setNewCollabAllowed] = useState(true);
   const [newCollabArea, setNewCollabArea] = useState('');
   const [editingCollabId, setEditingCollabId] = useState<string | null>(null);
   const [newCollabPassword, setNewCollabPassword] = useState('');
+
+  const availableTeamOptions = useMemo(() => {
+    const base = [...(teams || [])];
+    const lowerSet = new Set(base.map(t => t.toLowerCase()));
+    selectedCollabTeams.forEach(t => {
+      if (!lowerSet.has(t.toLowerCase())) {
+        base.push(t);
+        lowerSet.add(t.toLowerCase());
+      }
+    });
+    return base;
+  }, [teams, selectedCollabTeams]);
+
+  const toggleCollabTeam = (teamName: string) => {
+    setTeamValidationError(false);
+    setSelectedCollabTeams(prev => {
+      const exists = prev.some(t => t.toLowerCase() === teamName.toLowerCase());
+      if (exists) {
+        return prev.filter(t => t.toLowerCase() !== teamName.toLowerCase());
+      }
+      return [...prev, teamName];
+    });
+  };
 
   // States de Templates
   const [newTemplateName, setNewTemplateName] = useState('');
@@ -69,13 +96,27 @@ export const Settings: React.FC<SettingsProps> = (props) => {
   const [newTeamName, setNewTeamName] = useState('');
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
 
+  // States de Filtro de Pendências
+  const [filterPendingOnly, setFilterPendingOnly] = useState(false);
+
+  const pendingCollaborators = useMemo(() => {
+    return collaborators.filter(c => c.allowed === false);
+  }, [collaborators]);
+
+  const displayedCollaborators = useMemo(() => {
+    if (filterPendingOnly) {
+      return collaborators.filter(c => c.allowed === false);
+    }
+    return collaborators;
+  }, [collaborators, filterPendingOnly]);
+
   // States para o Modal de Confirmação
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [confirmModalConfig, setConfirmModalConfig] = useState<{
     title: string;
     message: string;
     onConfirm: () => void;
-    variant: 'warning' | 'danger' | 'info';
+    variant: 'warning' | 'danger' | 'info' | 'success';
   }>({
     title: '',
     message: '',
@@ -84,7 +125,7 @@ export const Settings: React.FC<SettingsProps> = (props) => {
   });
 
   const resetForm = () => {
-    setNewCollabName(''); setNewCollabRole(''); setNewCollabEmail('');
+    setNewCollabName(''); setSelectedCollabTeams([]); setTeamValidationError(false); setNewCollabEmail('');
     setNewCollabAccessLevel('colaborador'); setNewCollabPassword('');
     setNewCollabAllowed(true); setNewCollabArea('');
     setEditingCollabId(null);
@@ -92,13 +133,18 @@ export const Settings: React.FC<SettingsProps> = (props) => {
 
   const handleCollaboratorSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (newCollabName && newCollabRole) {
+    const formattedRole = formatTeams(selectedCollabTeams);
+    if (!formattedRole) {
+      setTeamValidationError(true);
+      return;
+    }
+    if (newCollabName) {
       const isManagerFlag = newCollabAccessLevel === 'gestor' || newCollabAccessLevel === 'admin';
       if (editingCollabId && editingCollabId !== 'new') {
-        onEditCollaborator(editingCollabId, newCollabName, newCollabRole, isManagerFlag, newCollabAccessLevel, newCollabAllowed, newCollabArea);
+        onEditCollaborator(editingCollabId, newCollabName, formattedRole, isManagerFlag, newCollabAccessLevel, newCollabAllowed, newCollabArea);
       } else {
         if (!newCollabEmail) { alert("O e-mail é obrigatório."); return; }
-        onAddCollaborator(newCollabName, newCollabRole, isManagerFlag, newCollabEmail, newCollabAccessLevel, newCollabAllowed, newCollabArea);
+        onAddCollaborator(newCollabName, formattedRole, isManagerFlag, newCollabEmail, newCollabAccessLevel, newCollabAllowed, newCollabArea);
       }
       if (editingCollabId === currentUser.id && newCollabPassword) { onUpdatePassword(newCollabPassword); }
       resetForm();
@@ -115,6 +161,153 @@ export const Settings: React.FC<SettingsProps> = (props) => {
     return <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${styles[level || 'colaborador']}`}>{labels[level || 'colaborador']}</span>;
   };
 
+  const renderCollaboratorForm = (isInline: boolean) => (
+    <div
+      className={
+        isInline
+          ? 'px-8 pb-6 pt-3 bg-[#5483B3]/[0.04] dark:bg-slate-800/40 border-t border-[#5483B3]/15 animate-in fade-in slide-in-from-top-2 duration-300'
+          : 'p-8 bg-[#5483B3]/5 dark:bg-[#052659]/20 border border-[#5483B3]/20 dark:border-[#5483B3]/30 rounded-3xl mb-8 animate-in zoom-in-95 duration-300'
+      }
+    >
+      <div className={isInline ? 'p-6 bg-white/80 dark:bg-slate-900/80 border border-[#5483B3]/20 dark:border-slate-700 rounded-2xl space-y-6 shadow-sm' : 'space-y-6'}>
+        <div className="flex items-center justify-between">
+          <h4 className="text-sm font-black text-[#052659] dark:text-[#C1E8FF] uppercase underline decoration-[#5483B3]/40 underline-offset-8 decoration-2">
+            {editingCollabId === 'new' ? 'Adicionar Novo Usuário' : 'Configurações do Membro'}
+          </h4>
+          <button
+            type="button"
+            onClick={resetForm}
+            className="w-8 h-8 rounded-full bg-white dark:bg-slate-800 shadow-sm border border-slate-100 dark:border-slate-700 flex items-center justify-center text-slate-400 hover:text-rose-500 transition-colors"
+            title="Fechar"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <form onSubmit={handleCollaboratorSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider ml-1">Nome Completo</label>
+            <input type="text" className="w-full text-sm px-5 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 outline-none focus:ring-2 focus:ring-[#5483B3] dark:text-white transition-all shadow-sm" value={newCollabName} onChange={e => setNewCollabName(e.target.value)} required />
+          </div>
+          {editingCollabId === 'new' && (
+            <div className="space-y-1">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider ml-1">E-mail Corporativo</label>
+              <input type="email" className="w-full text-sm px-5 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 outline-none focus:ring-2 focus:ring-[#5483B3] dark:text-white transition-all shadow-sm" value={newCollabEmail} onChange={e => setNewCollabEmail(e.target.value)} required />
+            </div>
+          )}
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider ml-1">Nível de Acesso</label>
+            <select className="w-full text-sm px-5 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 outline-none focus:ring-2 focus:ring-[#5483B3] font-bold dark:text-white shadow-sm" value={newCollabAccessLevel} onChange={e => setNewCollabAccessLevel(e.target.value)}>
+              <option value="colaborador">Colaborador</option>
+              <option value="gestor">Gestor</option>
+              <option value="admin">Administrador</option>
+            </select>
+          </div>
+          <div className="md:col-span-2 space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2">
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Equipe / Squad (Múltipla Escolha)</label>
+                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#5483B3]/15 text-[#052659] dark:text-[#C1E8FF]">
+                  {selectedCollabTeams.length} {selectedCollabTeams.length === 1 ? 'selecionado' : 'selecionados'}
+                </span>
+              </div>
+              {availableTeamOptions.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTeamValidationError(false);
+                    if (selectedCollabTeams.length === availableTeamOptions.length) {
+                      setSelectedCollabTeams([]);
+                    } else {
+                      setSelectedCollabTeams([...availableTeamOptions]);
+                    }
+                  }}
+                  className="text-[10px] font-black uppercase tracking-wider text-[#5483B3] hover:text-[#052659] dark:text-[#7DA0CA] dark:hover:text-[#C1E8FF] transition-colors"
+                >
+                  {selectedCollabTeams.length === availableTeamOptions.length ? 'Desmarcar todos' : 'Selecionar todos'}
+                </button>
+              )}
+            </div>
+            <div
+              className={`p-3 rounded-2xl border bg-white dark:bg-slate-900 transition-all shadow-sm ${
+                teamValidationError
+                  ? 'border-rose-400 ring-2 ring-rose-500/20'
+                  : 'border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              {availableTeamOptions.length === 0 ? (
+                <p className="text-xs text-slate-400 py-2 px-1">Nenhuma equipe cadastrada ainda. Crie uma equipe na aba "Equipes".</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {availableTeamOptions.map((teamName) => {
+                    const isSelected = selectedCollabTeams.some(
+                      t => t.toLowerCase() === teamName.toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={teamName}
+                        type="button"
+                        onClick={() => toggleCollabTeam(teamName)}
+                        aria-pressed={isSelected}
+                        className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all active:scale-95 ${
+                          isSelected
+                            ? 'bg-[#5483B3] text-white border-[#5483B3] shadow-sm shadow-[#5483B3]/25'
+                            : 'bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#5483B3]/60 hover:text-[#052659] dark:hover:text-white'
+                        }`}
+                      >
+                        <span
+                          className={`w-4 h-4 rounded-md flex items-center justify-center border transition-colors ${
+                            isSelected
+                              ? 'bg-white/20 border-white/40 text-white'
+                              : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600'
+                          }`}
+                        >
+                          {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                        </span>
+                        <span>{teamName}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            {teamValidationError && (
+              <p className="text-xs font-semibold text-rose-500 flex items-center gap-1.5 ml-1">
+                <AlertCircle className="w-3.5 h-3.5" />
+                Selecione pelo menos uma equipe / squad para este usuário.
+              </p>
+            )}
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider ml-1">Área / Departamento</label>
+            <input type="text" className="w-full text-sm px-5 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 outline-none focus:ring-2 focus:ring-[#5483B3] dark:text-white shadow-sm" value={newCollabArea} onChange={e => setNewCollabArea(e.target.value)} placeholder="Ex: Financeiro" />
+          </div>
+          <div className="flex items-center gap-3 pt-6">
+            <label className="relative inline-flex items-center cursor-pointer group p-2 hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-xl transition-all">
+              <input type="checkbox" className="sr-only peer" checked={newCollabAllowed} onChange={e => setNewCollabAllowed(e.target.checked)} />
+              <div className="w-14 h-7 bg-slate-200 peer-focus:outline-none ring-offset-2 focus:ring-2 ring-[#5483B3]/20 rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[calc(50%-10px)] after:left-[6px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:shadow-md after:transition-all dark:border-gray-600 peer-checked:bg-emerald-500 shadow-inner transition-colors duration-300"></div>
+              <span className="ml-3 text-sm font-bold text-slate-600 dark:text-slate-300 tracking-tight group-hover:text-slate-900 dark:group-hover:text-white transition-colors">Autorizar acesso imediato</span>
+            </label>
+          </div>
+          <div className="md:col-span-2 flex justify-end gap-3 mt-4 border-t border-slate-100 dark:border-slate-800 pt-5">
+            {editingCollabId !== 'new' && editingCollabId !== currentUser.id && (
+              <button type="button" onClick={() => {
+                setConfirmModalConfig({
+                  title: "Resetar Segurança",
+                  message: `Deseja realmente resetar a senha deste usuário para "123mudar"? Ele será solicitado a criar uma nova senha no próximo acesso.`,
+                  onConfirm: () => onAdminResetPassword(editingCollabId!),
+                  variant: 'warning'
+                });
+                setIsConfirmModalOpen(true);
+              }} className="px-5 py-2.5 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-amber-100 border border-amber-200 dark:border-amber-800 transition-all shadow-sm">Resetar Segurança</button>
+            )}
+            <button type="button" onClick={resetForm} className="px-5 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-all">Cancelar</button>
+            <button type="submit" className="btn-premium px-10">Salvar Alterações</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+
   return (
     <div className="max-w-6xl mx-auto animate-fade-in pb-12">
       <div className="mb-8 px-4">
@@ -129,7 +322,17 @@ export const Settings: React.FC<SettingsProps> = (props) => {
           {(currentUser.accessLevel === 'admin' || currentUser.accessLevel === 'gestor') && (
             <>
               <SettingsTab active={activeTab === 'equipes'} label="Equipes" icon={<Database className="w-4 h-4" />} onClick={() => setActiveTab('equipes')} />
-              <SettingsTab active={activeTab === 'membros'} label="Membros" icon={<Users className="w-4 h-4" />} onClick={() => setActiveTab('membros')} />
+              <SettingsTab
+                active={activeTab === 'membros'}
+                label="Membros"
+                icon={<Users className="w-4 h-4" />}
+                onClick={() => setActiveTab('membros')}
+                badge={pendingCollaborators.length > 0 ? (
+                  <span className="bg-amber-500 text-white text-[9px] font-black px-1.5 py-0.5 rounded-full animate-pulse shadow-sm shadow-amber-500/20">
+                    {pendingCollaborators.length}
+                  </span>
+                ) : undefined}
+              />
               <SettingsTab active={activeTab === 'templates'} label="Modelos" icon={<Layers className="w-4 h-4" />} onClick={() => setActiveTab('templates')} />
               <SettingsTab active={activeTab === 'auditoria'} label="Auditoria" icon={<ShieldAlert className="w-4 h-4" />} onClick={() => setActiveTab('auditoria')} />
             </>
@@ -148,7 +351,16 @@ export const Settings: React.FC<SettingsProps> = (props) => {
                     {getLevelBadge(currentUser.accessLevel)}
                   </div>
                   <p className="text-slate-500 dark:text-slate-400 font-medium">{currentUser.email}</p>
-                  <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">{currentUser.role}</p>
+                  <div className="flex flex-wrap items-center justify-center md:justify-start gap-1.5 pt-1">
+                    {parseTeams(currentUser.role).map((teamName) => (
+                      <span
+                        key={teamName}
+                        className="text-[10px] font-black px-2.5 py-1 rounded-lg bg-[#5483B3]/10 text-[#052659] dark:text-[#C1E8FF] border border-[#5483B3]/25 uppercase tracking-wider"
+                      >
+                        {teamName}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -197,85 +409,67 @@ export const Settings: React.FC<SettingsProps> = (props) => {
           {/* SEÇÃO: MEMBROS */}
           {activeTab === 'membros' && (
             <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-              <div className="flex items-center justify-between mb-8 px-2">
-                <div className="flex items-center gap-4">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6 px-2">
+                <div className="flex flex-wrap items-center gap-3">
                   <h3 className="text-xl font-black text-slate-800 dark:text-white tracking-tight uppercase">Usuários do Sistema</h3>
-                  <div className="bg-indigo-50 dark:bg-indigo-900/30 px-5 py-2 rounded-full border border-indigo-100 dark:border-indigo-800">
-                    <span className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-[0.2em]">{collaborators.length} Usuários Detectados</span>
+                  <div className="bg-indigo-50 dark:bg-indigo-900/30 px-4 py-1.5 rounded-full border border-indigo-100 dark:border-indigo-800">
+                    <span className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-[0.2em]">{collaborators.length} Total</span>
                   </div>
+                  {pendingCollaborators.length > 0 && (
+                    <div className="bg-amber-500/10 px-4 py-1.5 rounded-full border border-amber-500/20 flex items-center gap-2">
+                      <div className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                      <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-[0.15em]">
+                        {pendingCollaborators.length} {pendingCollaborators.length === 1 ? 'Pendente' : 'Pendentes'}
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <button
-                  onClick={() => setEditingCollabId('new')}
+                  onClick={() => {
+                    resetForm();
+                    setEditingCollabId('new');
+                  }}
                   className="btn-premium flex items-center gap-2 group"
                 >
                   <Plus className="w-4 h-4 group-hover:rotate-90 transition-transform" /> Novo Membro
                 </button>
               </div>
 
-              {(editingCollabId === 'new' || (editingCollabId && editingCollabId !== 'new')) && (
-                <div className="p-8 bg-indigo-50/50 dark:bg-indigo-900/10 border border-indigo-100 dark:border-indigo-800/50 rounded-3xl space-y-6 mb-8 animate-in zoom-in-95 duration-300">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-black text-indigo-900 dark:text-indigo-300 uppercase underline decoration-indigo-500/30 underline-offset-8 decoration-2">{editingCollabId === 'new' ? 'Adicionar Novo Usuário' : 'Editar Perfil de Membro'}</h4>
-                    <button onClick={resetForm} className="w-8 h-8 rounded-full bg-white dark:bg-slate-800 shadow-sm border border-slate-100 dark:border-slate-700 flex items-center justify-center text-slate-400 hover:text-red-500 transition-colors"><X className="w-4 h-4" /></button>
+              {/* Banner de Solicitações Pendentes */}
+              {pendingCollaborators.length > 0 && (
+                <div className="p-5 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/20 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-500 flex items-center justify-center shrink-0 shadow-sm">
+                      <Clock className="w-5 h-5 animate-pulse" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-tight">
+                        {pendingCollaborators.length === 1 ? '1 Solicitação de Cadastro Aguardando Aprovação' : `${pendingCollaborators.length} Solicitações de Cadastro Aguardando Aprovação`}
+                      </h4>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Novos usuários que solicitaram acesso na tela de login e precisam de validação para acessar o dashboard.
+                      </p>
+                    </div>
                   </div>
-                  <form onSubmit={handleCollaboratorSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider ml-1">Nome Completo</label>
-                      <input type="text" className="w-full text-sm px-5 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white transition-all shadow-sm" value={newCollabName} onChange={e => setNewCollabName(e.target.value)} required />
-                    </div>
-                    {editingCollabId === 'new' && (
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider ml-1">E-mail Corporativo</label>
-                        <input type="email" className="w-full text-sm px-5 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white transition-all shadow-sm" value={newCollabEmail} onChange={e => setNewCollabEmail(e.target.value)} required />
-                      </div>
-                    )}
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider ml-1">Equipe / Squad</label>
-                      <select className="w-full text-sm px-5 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white font-bold transition-all shadow-sm" value={newCollabRole} onChange={e => setNewCollabRole(e.target.value)} required>
-                        <option value="">Selecione a Equipe...</option>
-                        {teams?.map((t, i) => <option key={i} value={t}>{t}</option>)}
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider ml-1">Nível de Acesso</label>
-                      <select className="w-full text-sm px-5 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 font-bold dark:text-white shadow-sm" value={newCollabAccessLevel} onChange={e => setNewCollabAccessLevel(e.target.value)}>
-                        <option value="colaborador">Colaborador</option>
-                        <option value="gestor">Gestor</option>
-                        <option value="admin">Administrador</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider ml-1">Área / Departamento</label>
-                      <input type="text" className="w-full text-sm px-5 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white shadow-sm" value={newCollabArea} onChange={e => setNewCollabArea(e.target.value)} placeholder="Ex: Financeiro" />
-                    </div>
-                    <div className="flex items-center gap-3 pt-6">
-                      <label className="relative inline-flex items-center cursor-pointer group p-2 hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-xl transition-all">
-                        <input type="checkbox" className="sr-only peer" checked={newCollabAllowed} onChange={e => setNewCollabAllowed(e.target.checked)} />
-                        <div className="w-14 h-7 bg-slate-200 peer-focus:outline-none ring-offset-2 focus:ring-2 ring-indigo-500/20 rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[calc(50%-10px)] after:left-[6px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:shadow-md after:transition-all dark:border-gray-600 peer-checked:bg-emerald-500 shadow-inner transition-colors duration-300"></div>
-                        <span className="ml-3 text-sm font-bold text-slate-600 dark:text-slate-300 tracking-tight group-hover:text-slate-900 dark:group-hover:text-white transition-colors">Autorizar acesso imediato</span>
-                      </label>
-                    </div>
-                    <div className="md:col-span-2 flex justify-end gap-3 mt-6 border-t border-indigo-100 dark:border-indigo-900/50 pt-6">
-                      {editingCollabId !== 'new' && editingCollabId !== currentUser.id && (
-                        <button type="button" onClick={() => {
-                          setConfirmModalConfig({
-                            title: "Resetar Segurança",
-                            message: `Deseja realmente resetar a senha deste usuário para "123mudar"? Ele será solicitado a criar uma nova senha no próximo acesso.`,
-                            onConfirm: () => onAdminResetPassword(editingCollabId!),
-                            variant: 'warning'
-                          });
-                          setIsConfirmModalOpen(true);
-                        }} className="px-5 py-2.5 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-amber-100 border border-amber-200 dark:border-amber-800 transition-all shadow-sm">Resetar Segurança</button>
-                      )}
-                      <button type="submit" className="btn-premium px-10 shadow-indigo-200 dark:shadow-none">Salvar Alterações</button>
-                    </div>
-                  </form>
+                  <button
+                    onClick={() => setFilterPendingOnly(prev => !prev)}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-sm ${
+                      filterPendingOnly
+                        ? 'bg-amber-500 text-white shadow-amber-500/20'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <Filter className="w-3.5 h-3.5" />
+                    {filterPendingOnly ? 'Exibindo Apenas Pendentes (Ver Todos)' : 'Filtrar Apenas Pendentes'}
+                  </button>
                 </div>
               )}
 
+              {editingCollabId === 'new' && renderCollaboratorForm(false)}
+
               <div className="bg-white/40 dark:bg-slate-900/40 rounded-[2.5rem] border border-white/20 dark:border-slate-800 overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
                 {/* Header da Tabela conforme modelo */}
-                <div className="grid grid-cols-[2fr_1.2fr_1fr_1fr_0.8fr] gap-4 px-10 py-5 bg-slate-50/50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800 items-center">
+                <div className="grid grid-cols-[2fr_1.1fr_1fr_1fr_1.3fr] gap-4 px-8 py-5 bg-slate-50/50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800 items-center">
                   <div className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Identificação</div>
                   <div className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] text-center">Departamento</div>
                   <div className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] text-center">Nível</div>
@@ -285,98 +479,169 @@ export const Settings: React.FC<SettingsProps> = (props) => {
 
                 {/* Linhas da Tabela */}
                 <div className="divide-y divide-slate-50 dark:divide-slate-800">
-                  {collaborators.map(collab => (
-                    <div key={collab.id} className="grid grid-cols-[2fr_1.2fr_1fr_1fr_0.8fr] gap-4 px-10 py-6 items-center hover:bg-slate-50/30 dark:hover:bg-slate-800/30 transition-all group">
-                      {/* Identificação */}
-                      <div className="flex items-center gap-4">
-                        <div className="relative">
-                          <Avatar name={collab.name} src={collab.avatar} size="md" className="ring-4 ring-white dark:ring-slate-900 shadow-sm" />
-                          <div className={`absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-800 ${collab.allowed === false ? 'bg-amber-400' : 'bg-emerald-500'} shadow-sm`}></div>
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-black text-slate-800 dark:text-white truncate uppercase tracking-tight">{collab.name}</p>
-                          <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 truncate uppercase tracking-tighter">{collab.email}</p>
-                        </div>
-                      </div>
-
-                      {/* Departamento */}
-                      <div className="text-center">
-                        <span className="text-[10px] font-black text-slate-800 dark:text-white tracking-widest uppercase bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
-                          {collab.area || 'N/A'}
-                        </span>
-                      </div>
-
-                      {/* Nível */}
-                      <div className="flex justify-center">
-                        <span className={`text-[9px] font-black px-4 py-2 rounded-full border shadow-sm uppercase tracking-[0.15em] ${collab.accessLevel === 'admin' ? 'bg-rose-50 text-rose-600 border-rose-100' :
-                          collab.accessLevel === 'gestor' ? 'bg-amber-50 text-amber-600 border-amber-100' :
-                            'bg-indigo-50 text-indigo-600 border-indigo-100'
-                          }`}>
-                          {collab.accessLevel || 'Colaborador'}
-                        </span>
-                      </div>
-
-                      {/* Status */}
-                      <div className="flex justify-center">
-                        <span className={`text-[9px] font-black px-4 py-2 rounded-full border shadow-sm uppercase tracking-[0.15em] flex items-center gap-2 ${collab.allowed === false ? 'bg-amber-50 text-amber-500 border-amber-100' : 'bg-emerald-50 text-emerald-600 border-emerald-100'
-                          }`}>
-                          <div className={`w-1.5 h-1.5 rounded-full ${collab.allowed === false ? 'bg-amber-400 animator-pulse' : 'bg-emerald-500'}`} />
-                          {collab.allowed === false ? 'Pendente' : 'Autorizado'}
-                        </span>
-                      </div>
-
-                      {/* Ações */}
-                      <div className="flex items-center justify-end gap-2 pr-1 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                        {currentUser.accessLevel === 'admin' && collab.id !== currentUser.id && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setConfirmModalConfig({
-                                title: "Remover Membro",
-                                message: `Tem certeza que deseja remover o acesso de ${collab.name}? Esta ação não pode ser desfeita.`,
-                                onConfirm: () => onDeleteCollaborator(collab.id),
-                                variant: 'danger'
-                              });
-                              setIsConfirmModalOpen(true);
-                            }}
-                            className="w-8 h-8 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center hover:bg-rose-500 hover:text-white transition-all transform active:scale-90 border border-rose-100 shadow-sm"
-                            title="Bloquear/Excluir"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
+                  {displayedCollaborators.length === 0 ? (
+                    <div className="py-16 text-center text-slate-400">
+                      <User className="w-10 h-10 mx-auto mb-3 opacity-30" />
+                      <p className="text-sm font-bold">Nenhum membro encontrado.</p>
+                      {filterPendingOnly && (
                         <button
-                          onClick={() => {
-                            setEditingCollabId(collab.id); setNewCollabName(collab.name); setNewCollabRole(collab.role);
-                            setNewCollabAccessLevel(collab.accessLevel || 'colaborador'); setNewCollabAllowed(collab.allowed !== false);
-                            setNewCollabArea(collab.area || '');
-                          }}
-                          className="w-10 h-10 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-lg shadow-amber-500/20 hover:bg-amber-600 transition-all transform active:scale-90 hover:rotate-6"
-                          title="Editar"
+                          onClick={() => setFilterPendingOnly(false)}
+                          className="mt-2 text-xs text-indigo-500 hover:underline font-semibold"
                         >
-                          <Edit2 className="w-4 h-4" />
+                          Limpar filtro de pendências
                         </button>
-                        {currentUser.accessLevel === 'admin' && collab.id !== currentUser.id && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setConfirmModalConfig({
-                                title: "Resetar Senha",
-                                message: `Deseja realmente resetar a senha de ${collab.name} para "123mudar"?`,
-                                onConfirm: () => onAdminResetPassword(collab.id),
-                                variant: 'warning'
-                              });
-                              setIsConfirmModalOpen(true);
-                            }}
-                            className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center hover:bg-slate-200 transition-all transform active:scale-95 border border-slate-200 shadow-sm"
-                            title="Resetar"
-                          >
-                            <Lock className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
+                      )}
                     </div>
-                  ))}
+                  ) : (
+                    displayedCollaborators.map(collab => {
+                      const isEditingThis = editingCollabId === collab.id;
+                      return (
+                        <div key={collab.id} className="transition-colors">
+                          <div className={`grid grid-cols-[2fr_1.1fr_1fr_1fr_1.3fr] gap-4 px-8 py-6 items-center transition-all group ${isEditingThis ? 'bg-[#5483B3]/[0.06] dark:bg-[#5483B3]/10' : 'hover:bg-slate-50/30 dark:hover:bg-slate-800/30'}`}>
+                            {/* Identificação */}
+                            <div className="flex items-center gap-4">
+                              <div className="relative">
+                                <Avatar name={collab.name} src={collab.avatar} size="md" className="ring-4 ring-white dark:ring-slate-900 shadow-sm" />
+                                <div className={`absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-800 ${collab.allowed === false ? 'bg-amber-400' : 'bg-emerald-500'} shadow-sm`}></div>
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-black text-slate-800 dark:text-white truncate uppercase tracking-tight">{collab.name}</p>
+                                <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 truncate uppercase tracking-tighter">{collab.email}</p>
+                                {parseTeams(collab.role).length > 0 && (
+                                  <div className="flex flex-wrap gap-1 mt-1.5">
+                                    {parseTeams(collab.role).map((teamName) => (
+                                      <span
+                                        key={teamName}
+                                        className="text-[9px] font-black px-2 py-0.5 rounded-md bg-[#5483B3]/10 text-[#052659] dark:text-[#C1E8FF] border border-[#5483B3]/25 uppercase tracking-wider"
+                                      >
+                                        {teamName}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Departamento */}
+                            <div className="text-center">
+                              <span className="text-[10px] font-black text-slate-800 dark:text-white tracking-widest uppercase bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                                {collab.area || 'N/A'}
+                              </span>
+                            </div>
+
+                            {/* Nível */}
+                            <div className="flex justify-center">
+                              <span className={`text-[9px] font-black px-4 py-2 rounded-full border shadow-sm uppercase tracking-[0.15em] ${collab.accessLevel === 'admin' ? 'bg-rose-50 text-rose-600 border-rose-100' :
+                                collab.accessLevel === 'gestor' ? 'bg-amber-50 text-amber-600 border-amber-100' :
+                                  'bg-indigo-50 text-indigo-600 border-indigo-100'
+                                }`}>
+                                {collab.accessLevel || 'Colaborador'}
+                              </span>
+                            </div>
+
+                            {/* Status */}
+                            <div className="flex justify-center">
+                              <span className={`text-[9px] font-black px-4 py-2 rounded-full border shadow-sm uppercase tracking-[0.15em] flex items-center gap-2 ${collab.allowed === false ? 'bg-amber-50 text-amber-500 border-amber-100' : 'bg-emerald-50 text-emerald-600 border-emerald-100'
+                                }`}>
+                                <div className={`w-1.5 h-1.5 rounded-full ${collab.allowed === false ? 'bg-amber-400 animator-pulse' : 'bg-emerald-500'}`} />
+                                {collab.allowed === false ? 'Pendente' : 'Autorizado'}
+                              </span>
+                            </div>
+
+                            {/* Ações */}
+                            <div className="flex items-center justify-end gap-2 pr-1">
+                              {collab.allowed === false && onApproveCollaborator && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmModalConfig({
+                                      title: "Aprovar Acesso",
+                                      message: `Deseja validar e aprovar o acesso de ${collab.name} (${collab.email || 'usuário'})? Ele terá permissão imediata para acessar o dashboard.`,
+                                      onConfirm: () => onApproveCollaborator(collab.id, collab.name),
+                                      variant: 'success'
+                                    });
+                                    setIsConfirmModalOpen(true);
+                                  }}
+                                  className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-500/20 active:scale-95 transition-all"
+                                  title="Aprovar Acesso Imediatamente"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>Aprovar</span>
+                                </button>
+                              )}
+                              <div className={`flex items-center gap-2 transition-opacity duration-300 ${isEditingThis ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+                                {currentUser.accessLevel === 'admin' && collab.id !== currentUser.id && (
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setConfirmModalConfig({
+                                        title: "Remover Membro",
+                                        message: `Tem certeza que deseja remover o acesso de ${collab.name}? Esta ação não pode ser desfeita.`,
+                                        onConfirm: () => onDeleteCollaborator(collab.id),
+                                        variant: 'danger'
+                                      });
+                                      setIsConfirmModalOpen(true);
+                                    }}
+                                    className="w-8 h-8 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center hover:bg-rose-500 hover:text-white transition-all transform active:scale-90 border border-rose-100 shadow-sm"
+                                    title="Bloquear/Excluir"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => {
+                                    if (isEditingThis) {
+                                      resetForm();
+                                      return;
+                                    }
+                                    const parsed = parseTeams(collab.role).filter(
+                                      t => t.toLowerCase() !== 'colaborador' && t.toLowerCase() !== 'membro'
+                                    );
+                                    const canonical = parsed.map(t => {
+                                      const match = teams.find(avail => avail.toLowerCase() === t.toLowerCase());
+                                      return match || t;
+                                    });
+                                    setEditingCollabId(collab.id);
+                                    setNewCollabName(collab.name);
+                                    setSelectedCollabTeams(canonical);
+                                    setTeamValidationError(false);
+                                    setNewCollabAccessLevel(collab.accessLevel || 'colaborador');
+                                    setNewCollabAllowed(collab.allowed !== false);
+                                    setNewCollabArea(collab.area || '');
+                                  }}
+                                  className={`w-8 h-8 rounded-full flex items-center justify-center shadow-md transition-all transform active:scale-90 ${isEditingThis ? 'bg-[#5483B3] text-white shadow-[#5483B3]/30' : 'bg-amber-500 text-white shadow-amber-500/20 hover:bg-amber-600'}`}
+                                  title={isEditingThis ? 'Fechar Edição' : 'Editar'}
+                                >
+                                  {isEditingThis ? <X className="w-3.5 h-3.5" /> : <Edit2 className="w-3.5 h-3.5" />}
+                                </button>
+                                {currentUser.accessLevel === 'admin' && collab.id !== currentUser.id && (
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setConfirmModalConfig({
+                                        title: "Resetar Senha",
+                                        message: `Deseja realmente resetar a senha de ${collab.name} para "123mudar"?`,
+                                        onConfirm: () => onAdminResetPassword(collab.id),
+                                        variant: 'warning'
+                                      });
+                                      setIsConfirmModalOpen(true);
+                                    }}
+                                    className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center hover:bg-slate-200 transition-all transform active:scale-95 border border-slate-200 shadow-sm"
+                                    title="Resetar"
+                                  >
+                                    <Lock className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Painel de Edição Inline abaixo do usuário */}
+                          {isEditingThis && renderCollaboratorForm(true)}
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </div>
 

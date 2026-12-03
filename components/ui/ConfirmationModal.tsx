@@ -9,7 +9,7 @@ interface ConfirmationModalProps {
     message: string;
     confirmLabel?: string;
     cancelLabel?: string;
-    variant?: 'danger' | 'warning' | 'info';
+    variant?: 'danger' | 'warning' | 'info' | 'success';
 }
 
 export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
@@ -45,6 +45,13 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
             text: 'text-indigo-600',
             border: 'border-indigo-100',
             button: 'bg-indigo-500 hover:bg-indigo-600 shadow-indigo-200'
+        },
+        success: {
+            icon: <CheckCircle2 className="w-6 h-6 text-emerald-500" />,
+            bg: 'bg-emerald-500',
+            text: 'text-emerald-600',
+            border: 'border-emerald-100',
+            button: 'bg-emerald-500 hover:bg-emerald-600 shadow-emerald-200'
         }
     };
 

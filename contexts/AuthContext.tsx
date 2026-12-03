@@ -7,7 +7,7 @@ interface AuthContextType {
     session: Session | null;
     loading: boolean;
     signIn: (email: string, password: string) => Promise<{ error: any }>;
-    signUp: (email: string, password: string, metadata?: Record<string, any>) => Promise<{ error: any }>;
+    signUp: (email: string, password: string, metadata?: Record<string, any>) => Promise<{ data?: any; error: any }>;
     signOut: () => Promise<void>;
 }
 
@@ -67,8 +67,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const signUp = async (email: string, password: string, metadata?: Record<string, any>) => {
         setLoading(true);
         try {
-            const { error } = await auth.signUp(email, password, metadata);
-            return { error };
+            const { data, error } = await auth.signUp(email, password, metadata);
+            return { data, error };
         } finally {
             setLoading(false);
         }
